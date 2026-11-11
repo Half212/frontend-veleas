@@ -28,7 +28,7 @@ const sourceSerif4 = Source_Serif_4({
 
 export const metadata: Metadata = {
   title: "Velas São João - Tradição em cada chama",
-  description: "Artesanato em cera desde 1922.",
+  description: "Artesanato em cera desde 1938.",
   icons: {
     icon: '/images/logo.svg',
   },
@@ -119,7 +119,7 @@ export default function RootLayout({
                   <strong className="text-white">Filial:</strong> Shopping Pátio Belém
                 </p>
                 <span className="inline-block text-xs uppercase tracking-wider text-accent-gold font-label-sm border border-accent-gold/40 px-3 py-1 rounded">
-                  Qualidade Garantida & 100% Cera Artesanal
+                  Qualidade Garantida & 100% Artesanal
                 </span>
               </div>
             </div>

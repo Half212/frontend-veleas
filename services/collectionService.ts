@@ -52,7 +52,7 @@ export const DEFAULT_COLLECTIONS: HomeCollectionItem[] = [
 ];
 
 export const DEFAULT_SECTION_HEADER: CollectionsSectionHeader = {
-  tag: "Artesanato & Fé",
+  tag: "Velas e Decorações",
   title: "Nossas Coleções",
 };
 
