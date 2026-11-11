@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
+import { API_URL } from "@/services/apiConfig";
 
 interface Category {
   id: number;
@@ -19,15 +20,18 @@ interface Product {
   stockQuantity: number;
   categoryName: string;
   image?: string;
+  images?: string[];
+  waxComposition?: string;
+  burnTime?: string;
+  traditionInfo?: string;
 }
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080/api";
 
 export default function Loja() {
   const router = useRouter();
   const { addToCart, totalItems, setIsCartOpen } = useCart();
   const [userName, setUserName] = useState("");
   const [userRole, setUserRole] = useState("");
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isClient, setIsClient] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -44,8 +48,11 @@ export default function Loja() {
     price: "",
     stockQuantity: "",
     categoryId: "",
+    waxComposition: "",
+    burnTime: "",
+    traditionInfo: "",
   });
-  const [editImagePreview, setEditImagePreview] = useState<string | null>(null);
+  const [editImagesPreview, setEditImagesPreview] = useState<(string | null)[]>([null, null, null]);
   const [isOptimizingImage, setIsOptimizingImage] = useState(false);
   const [adminPassword, setAdminPassword] = useState("");
 
@@ -63,16 +70,18 @@ export default function Loja() {
 
   useEffect(() => {
     setIsClient(true);
-    const isLoggedIn = localStorage.getItem("isLoggedIn");
-    if (isLoggedIn !== "true") {
-      router.push("/login");
-    } else {
+    const loggedIn = localStorage.getItem("isLoggedIn") === "true";
+    setIsLoggedIn(loggedIn);
+    if (loggedIn) {
       setUserName(localStorage.getItem("userName") || "Visitante");
       setUserRole(localStorage.getItem("userRole") || "");
-      loadProducts();
-      loadCategories();
+    } else {
+      setUserName("");
+      setUserRole("");
     }
-  }, [router]);
+    loadProducts();
+    loadCategories();
+  }, []);
 
   const loadProducts = async () => {
     setIsLoading(true);
@@ -144,20 +153,32 @@ export default function Loja() {
     });
   };
 
-  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSlotImageChange = async (index: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     setIsOptimizingImage(true);
     try {
       const optimizedBase64 = await compressAndOptimizeImage(file);
-      setEditImagePreview(optimizedBase64);
+      setEditImagesPreview((prev) => {
+        const next = [...prev];
+        next[index] = optimizedBase64;
+        return next;
+      });
     } catch (err) {
       console.error("Erro ao otimizar imagem:", err);
       setActionError("Falha ao processar imagem.");
     } finally {
       setIsOptimizingImage(false);
     }
+  };
+
+  const handleRemoveSlotImage = (index: number) => {
+    setEditImagesPreview((prev) => {
+      const next = [...prev];
+      next[index] = null;
+      return next;
+    });
   };
 
   const handleOpenEdit = (product: Product) => {
@@ -174,8 +195,20 @@ export default function Loja() {
       price: String(product.price),
       stockQuantity: String(product.stockQuantity),
       categoryId: matchedCategory ? String(matchedCategory.id) : (categories[0] ? String(categories[0].id) : "1"),
+      waxComposition: product.waxComposition || "",
+      burnTime: product.burnTime || "",
+      traditionInfo: product.traditionInfo || "",
     });
-    setEditImagePreview(product.image || null);
+
+    const slots: (string | null)[] = [null, null, null];
+    if (product.images && Array.isArray(product.images) && product.images.length > 0) {
+      slots[0] = product.images[0] || null;
+      slots[1] = product.images[1] || null;
+      slots[2] = product.images[2] || null;
+    } else if (product.image) {
+      slots[0] = product.image;
+    }
+    setEditImagesPreview(slots);
     setAdminPassword("");
   };
 
@@ -198,6 +231,9 @@ export default function Loja() {
         headers["X-Admin-Password"] = adminPassword;
       }
 
+      const validImages = editImagesPreview.filter((img): img is string => Boolean(img));
+      const primaryImage = validImages[0] || null;
+
       const res = await fetch(`${API_URL}/products/${editingProduct.id}`, {
         method: "PUT",
         headers,
@@ -207,7 +243,11 @@ export default function Loja() {
           price: parseFloat(editFormData.price),
           stockQuantity: parseInt(editFormData.stockQuantity, 10),
           categoryId: parseInt(editFormData.categoryId, 10),
-          image: editImagePreview || null,
+          image: primaryImage,
+          images: validImages,
+          waxComposition: editFormData.waxComposition,
+          burnTime: editFormData.burnTime,
+          traditionInfo: editFormData.traditionInfo,
         }),
       });
 
@@ -311,11 +351,17 @@ export default function Loja() {
             </div>
             <h1 className="font-display-lg text-3xl md:text-4xl text-brand-dark-950 font-bold mb-2">Loja São João</h1>
             <p className="font-body-md text-brand-dark-600 text-base">
-              Bem-vindo(a), <span className="font-semibold text-brand-dark-900">{userName}</span>!{" "}
-              {isStaff && (
-                <span className="inline-block ml-2 px-2.5 py-0.5 rounded text-xs font-label-sm uppercase tracking-wider bg-brand-green-100 text-brand-green-900 border border-brand-green-300 font-bold">
-                  {userRole.replace("ROLE_", "")}
-                </span>
+              {isLoggedIn ? (
+                <>
+                  Bem-vindo(a), <span className="font-semibold text-brand-dark-900">{userName}</span>!{" "}
+                  {isStaff && (
+                    <span className="inline-block ml-2 px-2.5 py-0.5 rounded text-xs font-label-sm uppercase tracking-wider bg-brand-green-100 text-brand-green-900 border border-brand-green-300 font-bold">
+                      {userRole.replace("ROLE_", "")}
+                    </span>
+                  )}
+                </>
+              ) : (
+                "Explore nosso catálogo de velas artesanais de alta qualidade."
               )}
             </p>
           </div>
@@ -339,18 +385,30 @@ export default function Loja() {
               Carrinho ({totalItems})
             </button>
 
-            <button
-              onClick={() => {
-                localStorage.removeItem("isLoggedIn");
-                localStorage.removeItem("userName");
-                localStorage.removeItem("userRole");
-                router.push("/");
-              }}
-              className="text-brand-dark-500 hover:text-red-700 border border-brand-dark-200 hover:border-red-200 font-label-sm uppercase tracking-widest transition-colors flex items-center gap-2 px-4 py-2.5 rounded-xl cursor-pointer text-xs font-bold"
-            >
-              <span className="material-symbols-outlined text-[18px]">logout</span>
-              Sair
-            </button>
+            {isLoggedIn ? (
+              <button
+                onClick={() => {
+                  localStorage.removeItem("isLoggedIn");
+                  localStorage.removeItem("userName");
+                  localStorage.removeItem("userRole");
+                  setIsLoggedIn(false);
+                  setUserName("");
+                  setUserRole("");
+                }}
+                className="text-brand-dark-500 hover:text-red-700 border border-brand-dark-200 hover:border-red-200 font-label-sm uppercase tracking-widest transition-colors flex items-center gap-2 px-4 py-2.5 rounded-xl cursor-pointer text-xs font-bold"
+              >
+                <span className="material-symbols-outlined text-[18px]">logout</span>
+                Sair
+              </button>
+            ) : (
+              <Link
+                href="/login"
+                className="bg-brand-green-900 hover:bg-brand-green-800 text-white font-label-sm uppercase tracking-widest transition-all flex items-center gap-2 px-4 py-2.5 rounded-xl shadow-sm text-xs font-bold"
+              >
+                <span className="material-symbols-outlined text-[18px]">account_circle</span>
+                Entrar / Cadastrar
+              </Link>
+            )}
           </div>
         </header>
 
@@ -361,28 +419,32 @@ export default function Loja() {
               key={produto.id}
               className="bg-white border border-brand-dark-200 p-5 rounded-2xl hover:shadow-xl transition-all duration-300 group flex flex-col h-full transform hover:-translate-y-1 relative"
             >
-              {/* Imagem do Produto */}
-              <div className="aspect-square bg-brand-dark-50 mb-5 rounded-xl flex items-center justify-center overflow-hidden relative shadow-inner">
-                <Image
-                  src={produto.image || "/images/velaartesanal.jpeg"}
-                  alt={produto.name}
-                  fill
-                  unoptimized={Boolean(produto.image && produto.image.startsWith("data:"))}
-                  className="object-cover opacity-95 group-hover:opacity-100 group-hover:scale-105 transition-all duration-500"
-                />
-                <div className="absolute inset-0 bg-brand-green-950/0 group-hover:bg-brand-green-950/5 transition-colors z-10" />
+              {/* Imagem do Produto com link para detalhes */}
+              <Link href={`/loja/${produto.id}`} className="block relative">
+                <div className="aspect-square bg-brand-dark-50 mb-5 rounded-xl flex items-center justify-center overflow-hidden relative shadow-inner">
+                  <Image
+                    src={produto.image || "/images/velaartesanal.jpeg"}
+                    alt={produto.name}
+                    fill
+                    unoptimized={Boolean(produto.image && produto.image.startsWith("data:"))}
+                    className="object-cover opacity-95 group-hover:opacity-100 group-hover:scale-105 transition-all duration-500"
+                  />
+                  <div className="absolute inset-0 bg-brand-green-950/0 group-hover:bg-brand-green-950/5 transition-colors z-10" />
 
-                {/* Badge de Categoria */}
-                <div className="absolute top-3 left-3 z-20 bg-white/95 backdrop-blur-sm px-3 py-1 rounded-full shadow-sm text-brand-green-900 font-label-sm text-[10px] uppercase tracking-wider border border-brand-green-200 font-bold">
-                  {produto.categoryName}
+                  {/* Badge de Categoria */}
+                  <div className="absolute top-3 left-3 z-20 bg-white/95 backdrop-blur-sm px-3 py-1 rounded-full shadow-sm text-brand-green-900 font-label-sm text-[10px] uppercase tracking-wider border border-brand-green-200 font-bold">
+                    {produto.categoryName}
+                  </div>
                 </div>
-              </div>
+              </Link>
 
               {/* Informações */}
               <div className="flex-grow flex flex-col">
-                <h2 className="font-display-lg text-2xl text-brand-dark-950 mb-2 group-hover:text-brand-green-800 transition-colors font-bold">
-                  {produto.name}
-                </h2>
+                <Link href={`/loja/${produto.id}`}>
+                  <h2 className="font-display-lg text-2xl text-brand-dark-950 mb-2 group-hover:text-brand-green-800 transition-colors font-bold cursor-pointer">
+                    {produto.name}
+                  </h2>
+                </Link>
                 <p className="font-body-md text-brand-dark-600 mb-6 flex-grow leading-relaxed text-sm">
                   {produto.description}
                 </p>
@@ -410,24 +472,38 @@ export default function Loja() {
                   </div>
                 )}
 
-                <div className="flex justify-between items-center mt-auto border-t border-brand-dark-200 pt-4">
-                  <span className="font-label-lg text-2xl text-brand-green-900 font-bold">
-                    {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(produto.price)}
-                  </span>
-                  <button
-                    onClick={() =>
-                      addToCart({
-                        id: produto.id,
-                        name: produto.name,
-                        description: produto.description,
-                        price: produto.price,
-                      })
-                    }
-                    className="bg-brand-green-900 text-white hover:bg-brand-green-800 hover:shadow-md px-5 py-2.5 rounded-xl transition-all duration-300 font-label-sm uppercase tracking-wider flex items-center gap-2 cursor-pointer text-xs font-bold"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">add_shopping_cart</span>
-                    Comprar
-                  </button>
+                <div className="mt-auto border-t border-brand-dark-200 pt-4 space-y-3">
+                  <div className="flex items-baseline justify-between">
+                    <span className="font-label-sm text-[11px] text-brand-dark-500 uppercase tracking-wider font-semibold">Preço</span>
+                    <span className="font-label-lg text-2xl text-brand-green-900 font-bold">
+                      {new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(produto.price)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 w-full">
+                    <Link
+                      href={`/loja/${produto.id}`}
+                      className="w-full bg-brand-dark-50 border border-brand-dark-300 hover:bg-brand-green-50 text-brand-dark-900 font-label-sm uppercase tracking-wider py-2.5 px-2 rounded-xl transition-all text-xs font-bold flex items-center justify-center gap-1 cursor-pointer text-center truncate shadow-xs"
+                      title="Ver detalhes do produto"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">visibility</span>
+                      <span>Detalhes</span>
+                    </Link>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        addToCart({
+                          id: produto.id,
+                          name: produto.name,
+                          description: produto.description,
+                          price: produto.price,
+                        });
+                      }}
+                      className="w-full bg-brand-green-900 text-white hover:bg-brand-green-800 hover:shadow-md py-2.5 px-2 rounded-xl transition-all duration-300 font-label-sm uppercase tracking-wider flex items-center justify-center gap-1 cursor-pointer text-xs font-bold text-center truncate shadow-xs"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">add_shopping_cart</span>
+                      <span>Comprar</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -538,47 +614,111 @@ export default function Loja() {
                 </select>
               </div>
 
-              {/* Imagem Otimizada */}
-              <div>
-                <label className="block font-label-sm text-brand-dark-700 mb-1 uppercase tracking-wider text-[11px] font-bold">
-                  Imagem do Produto
-                </label>
-                <input
-                  type="file"
-                  id="edit-image-file"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  className="hidden"
-                />
+              {/* Informações Básicas / Especificações Técnicas */}
+              <div className="pt-2 border-t border-brand-dark-200 space-y-3">
+                <span className="block font-label-sm text-brand-green-900 font-bold uppercase tracking-wider text-xs">
+                  Especificações Técnicas (Informações Básicas)
+                </span>
 
-                <div className="flex items-center gap-4 border border-brand-dark-200 bg-brand-dark-50/40 p-3 rounded-xl">
-                  <div className="relative w-20 h-20 rounded-lg border border-brand-dark-200 overflow-hidden bg-white flex-shrink-0">
-                    <Image
-                      src={editImagePreview || "/images/velaartesanal.jpeg"}
-                      alt="Preview"
-                      fill
-                      unoptimized={Boolean(editImagePreview && editImagePreview.startsWith("data:"))}
-                      className="object-cover"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-2">
-                    <label
-                      htmlFor="edit-image-file"
-                      className="px-3 py-1.5 bg-brand-green-100 hover:bg-brand-green-200 text-brand-green-900 font-label-sm text-xs uppercase tracking-wider rounded-lg border border-brand-green-300 cursor-pointer inline-flex items-center gap-1 w-fit font-bold"
-                    >
-                      <span className="material-symbols-outlined text-[16px]">upload</span>
-                      {isOptimizingImage ? "Otimizando..." : "Alterar Imagem"}
-                    </label>
-                    {editImagePreview && (
-                      <button
-                        type="button"
-                        onClick={() => setEditImagePreview(null)}
-                        className="text-red-700 hover:text-red-900 text-xs font-label-sm uppercase tracking-wider text-left font-bold"
-                      >
-                        Remover Imagem
-                      </button>
-                    )}
-                  </div>
+                <div>
+                  <label className="block font-label-sm text-brand-dark-700 mb-1 uppercase tracking-wider text-[10px] font-bold">
+                    Composição da Cera
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.waxComposition}
+                    onChange={(e) => setEditFormData((prev) => ({ ...prev, waxComposition: e.target.value }))}
+                    placeholder="Ex: 100% Cera natural purificada de alta qualidade"
+                    className="w-full px-3.5 py-2 bg-brand-dark-50/50 border border-brand-dark-300 rounded-xl focus:outline-none focus:border-brand-green-800 text-xs font-body-md text-brand-dark-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label-sm text-brand-dark-700 mb-1 uppercase tracking-wider text-[10px] font-bold">
+                    Tempo Estimado de Queima
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.burnTime}
+                    onChange={(e) => setEditFormData((prev) => ({ ...prev, burnTime: e.target.value }))}
+                    placeholder="Ex: Aproximadamente 35 a 50 horas de chama uniforme"
+                    className="w-full px-3.5 py-2 bg-brand-dark-50/50 border border-brand-dark-300 rounded-xl focus:outline-none focus:border-brand-green-800 text-xs font-body-md text-brand-dark-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label-sm text-brand-dark-700 mb-1 uppercase tracking-wider text-[10px] font-bold">
+                    Tradição / Origem
+                  </label>
+                  <input
+                    type="text"
+                    value={editFormData.traditionInfo}
+                    onChange={(e) => setEditFormData((prev) => ({ ...prev, traditionInfo: e.target.value }))}
+                    placeholder="Ex: Produção 100% manual em Belém do Pará desde 1938"
+                    className="w-full px-3.5 py-2 bg-brand-dark-50/50 border border-brand-dark-300 rounded-xl focus:outline-none focus:border-brand-green-800 text-xs font-body-md text-brand-dark-900"
+                  />
+                </div>
+              </div>
+
+              {/* Upload de Até 3 Imagens Otimizadas */}
+              <div className="pt-2 border-t border-brand-dark-200">
+                <label className="block font-label-sm text-brand-dark-700 mb-2 uppercase tracking-wider text-[11px] font-bold">
+                  Fotos do Produto (Até 3 Imagens)
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[0, 1, 2].map((idx) => {
+                    const imgPreview = editImagesPreview[idx];
+                    return (
+                      <div key={idx} className="border border-brand-dark-200 bg-brand-dark-50/40 p-2.5 rounded-xl flex flex-col items-center gap-2">
+                        <span className="text-[10px] font-label-sm uppercase font-bold text-brand-dark-600">
+                          {idx === 0 ? "Foto 1 (Capa)" : `Foto ${idx + 1}`}
+                        </span>
+
+                        <div className="relative w-full aspect-square rounded-lg border border-brand-dark-200 overflow-hidden bg-white shadow-inner">
+                          {imgPreview ? (
+                            <Image
+                              src={imgPreview}
+                              alt={`Preview ${idx + 1}`}
+                              fill
+                              unoptimized={Boolean(imgPreview.startsWith("data:"))}
+                              className="object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-brand-dark-300">
+                              <span className="material-symbols-outlined text-3xl">image</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <input
+                          type="file"
+                          id={`edit-image-file-${idx}`}
+                          accept="image/*"
+                          onChange={(e) => handleSlotImageChange(idx, e)}
+                          className="hidden"
+                        />
+
+                        <div className="flex flex-col w-full gap-1">
+                          <label
+                            htmlFor={`edit-image-file-${idx}`}
+                            className="w-full text-center px-2 py-1 bg-brand-green-100 hover:bg-brand-green-200 text-brand-green-900 font-label-sm text-[11px] uppercase tracking-wider rounded-lg border border-brand-green-300 cursor-pointer font-bold truncate"
+                          >
+                            {isOptimizingImage ? "..." : imgPreview ? "Alterar" : "Upload"}
+                          </label>
+                          {imgPreview && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSlotImage(idx)}
+                              className="w-full text-center text-red-700 hover:text-red-900 text-[10px] font-label-sm uppercase tracking-wider font-bold py-0.5"
+                            >
+                              Remover
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 

@@ -3,8 +3,11 @@
 import { useCart } from "@/context/CartContext";
 import { useState, useEffect } from "react";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { orderService } from "@/services/orderService";
 
 export default function CartModal() {
+  const router = useRouter();
   const {
     cart,
     removeFromCart,
@@ -20,52 +23,99 @@ export default function CartModal() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [deliveryNotes, setDeliveryNotes] = useState("");
   const [selectedStore, setSelectedStore] = useState<"matriz" | "filial">("matriz");
+  const [showLoginModal, setShowLoginModal] = useState(false);
+  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
 
   useEffect(() => {
-    const savedName = localStorage.getItem("userName");
-    if (savedName) {
-      setCustomerName(savedName);
+    if (isCartOpen) {
+      setShowLoginModal(false);
+      const savedName = localStorage.getItem("userName");
+      if (savedName) {
+        setCustomerName(savedName);
+      }
     }
   }, [isCartOpen]);
 
   if (!isCartOpen) return null;
 
-  const handleCheckoutWhatsApp = () => {
-    if (cart.length === 0) return;
+  const handleCheckoutWhatsApp = async () => {
+    if (cart.length === 0 || isSubmittingOrder) return;
 
-    const phoneStore = selectedStore === "matriz" ? "5591980726020" : "5591980726020";
-    const storeName = selectedStore === "matriz" ? "Loja Matriz (Cidade Velha)" : "Loja Filial (Shopping Pátio Belém)";
+    const isLoggedIn = typeof window !== "undefined" && localStorage.getItem("isLoggedIn") === "true";
+    if (!isLoggedIn) {
+      setShowLoginModal(true);
+      return;
+    }
 
-    const formattedItems = cart
-      .map(
-        (item, index) =>
-          `${index + 1}. *${item.name}*\n   • Qtd: ${item.quantity}x\n   • Subtotal: ${new Intl.NumberFormat(
-            "pt-BR",
-            { style: "currency", currency: "BRL" }
-          ).format(item.price * item.quantity)}`
-      )
-      .join("\n\n");
+    setIsSubmittingOrder(true);
 
-    const message = `🕯️ *NOVO PEDIDO - VELAS SÃO JOÃO* 🕯️\n\n` +
-      `📍 *Unidade de Atendimento*: ${storeName}\n` +
-      `👤 *Cliente*: ${customerName.trim() || "Não informado"}\n` +
-      (customerPhone.trim() ? `📞 *Telefone*: ${customerPhone.trim()}\n` : "") +
-      (deliveryNotes.trim() ? `📝 *Observações/Endereço*: ${deliveryNotes.trim()}\n` : "") +
-      `----------------------------------------\n` +
-      `📦 *ITENS DO PEDIDO*:\n\n${formattedItems}\n` +
-      `----------------------------------------\n` +
-      `💰 *VALOR TOTAL*: *${new Intl.NumberFormat("pt-BR", {
-        style: "currency",
-        currency: "BRL",
-      }).format(totalPrice)}*\n\n` +
-      `Gostaria de confirmar a disponibilidade e finalizar o pagamento!`;
+    try {
+      // 1. Salva o pedido no banco de dados
+      const createdOrder = await orderService.createOrder({
+        customerName: customerName.trim() || "Cliente",
+        customerPhone: customerPhone.trim(),
+        deliveryNotes: deliveryNotes.trim(),
+        storeLocation: selectedStore,
+        totalAmount: totalPrice,
+        items: cart.map((item) => ({
+          productId: typeof item.id === "number" ? item.id : Number(item.id) || 1,
+          productName: item.name,
+          categoryName: "Geral",
+          quantity: item.quantity,
+          unitPrice: item.price,
+        })),
+      });
 
-    const encodedMessage = encodeURIComponent(message);
-    const whatsappUrl = `https://wa.me/${phoneStore}?text=${encodedMessage}`;
+      const orderNumber = createdOrder?.id ? `#${createdOrder.id}` : "";
 
-    window.open(whatsappUrl, "_blank");
-    clearCart();
-    setIsCartOpen(false);
+      const phoneStore = selectedStore === "matriz" ? "5591920023191" : "5591980726020";
+      const storeName = selectedStore === "matriz" ? "Loja Matriz (Cidade Velha)" : "Loja Filial (Shopping Pátio Belém)";
+
+      const formattedItems = cart
+        .map(
+          (item, index) =>
+            `${index + 1}. *${item.name}*\n   • Qtd: ${item.quantity}x\n   • Subtotal: ${new Intl.NumberFormat(
+              "pt-BR",
+              { style: "currency", currency: "BRL" }
+            ).format(item.price * item.quantity)}`
+        )
+        .join("\n\n");
+
+      const candle = "\u{1F56F}\u{FE0F}";
+      const pin = "\u{1F4CD}";
+      const user = "\u{1F464}";
+      const phone = "\u{1F4DE}";
+      const memo = "\u{1F4DD}";
+      const packageIcon = "\u{1F4E6}";
+      const money = "\u{1F4B0}";
+      const check = "\u{2705}";
+
+      const message = `${candle} *NOVO PEDIDO ${orderNumber} - VELAS SÃO JOÃO* ${candle}\n\n` +
+        `${check} *Pedido Registrado no Sistema*: ${orderNumber || "Sim"}\n` +
+        `${pin} *Unidade de Atendimento*: ${storeName}\n` +
+        `${user} *Cliente*: ${customerName.trim() || "Não informado"}\n` +
+        (customerPhone.trim() ? `${phone} *Telefone*: ${customerPhone.trim()}\n` : "") +
+        (deliveryNotes.trim() ? `${memo} *Observações/Endereço*: ${deliveryNotes.trim()}\n` : "") +
+        `----------------------------------------\n` +
+        `${packageIcon} *ITENS DO PEDIDO*:\n\n${formattedItems}\n` +
+        `----------------------------------------\n` +
+        `${money} *VALOR TOTAL*: *${new Intl.NumberFormat("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        }).format(totalPrice)}*\n\n` +
+        `Gostaria de confirmar a disponibilidade e finalizar o pagamento!`;
+
+      const encodedMessage = encodeURIComponent(message);
+      const whatsappUrl = `https://wa.me/${phoneStore}?text=${encodedMessage}`;
+
+      window.open(whatsappUrl, "_blank");
+      clearCart();
+      setIsCartOpen(false);
+    } catch (err) {
+      console.error("Erro ao processar pedido:", err);
+    } finally {
+      setIsSubmittingOrder(false);
+    }
   };
 
   return (
@@ -223,14 +273,60 @@ export default function CartModal() {
             {/* Action Buttons */}
             <button
               onClick={handleCheckoutWhatsApp}
-              className="w-full bg-brand-green-900 hover:bg-brand-green-800 text-white font-label-lg uppercase tracking-widest py-3.5 rounded-lg shadow-lg transition-colors flex items-center justify-center gap-2"
+              disabled={isSubmittingOrder}
+              className="w-full bg-brand-green-900 hover:bg-brand-green-800 disabled:opacity-70 disabled:cursor-not-allowed text-white font-label-lg uppercase tracking-widest py-3.5 rounded-lg shadow-lg transition-colors flex items-center justify-center gap-2 cursor-pointer font-bold"
             >
-              <span className="material-symbols-outlined text-xl">chat</span>
-              Finalizar Pedido via WhatsApp
+              {isSubmittingOrder ? (
+                <>
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                  <span>Gravando no Banco...</span>
+                </>
+              ) : (
+                <>
+                  <span className="material-symbols-outlined text-xl">chat</span>
+                  <span>Finalizar Pedido via WhatsApp</span>
+                </>
+              )}
             </button>
           </div>
         )}
       </div>
+
+      {/* Modal de aviso para login no checkout */}
+      {showLoginModal && (
+        <div className="fixed inset-0 z-[60] bg-brand-dark-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white border border-brand-dark-200 w-full max-w-sm rounded-2xl shadow-2xl p-6 text-center space-y-4 animate-fadeIn">
+            <div className="w-14 h-14 bg-brand-green-100 text-brand-green-900 rounded-full flex items-center justify-center mx-auto">
+              <span className="material-symbols-outlined text-[30px]">lock</span>
+            </div>
+            <h3 className="font-display-lg text-xl text-brand-dark-950 font-bold">
+              Identificação Necessária
+            </h3>
+            <p className="font-body-md text-sm text-brand-dark-600 leading-relaxed">
+              Para finalizar seu pedido pelo WhatsApp, por favor faça login ou crie sua conta. Seus produtos continuarão guardados no carrinho!
+            </p>
+            <div className="flex flex-col gap-2 pt-2">
+              <button
+                onClick={() => {
+                  setShowLoginModal(false);
+                  setIsCartOpen(false);
+                  router.push("/login");
+                }}
+                className="w-full bg-brand-green-900 hover:bg-brand-green-800 text-white font-label-sm uppercase tracking-widest py-3 rounded-xl transition-colors font-bold text-xs shadow cursor-pointer"
+              >
+                Entrar / Criar Conta
+              </button>
+              <button
+                onClick={() => setShowLoginModal(false)}
+                className="w-full text-brand-dark-600 hover:text-brand-dark-900 font-label-sm uppercase tracking-wider py-2 transition-colors text-xs font-semibold cursor-pointer"
+              >
+                Voltar ao Carrinho
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
