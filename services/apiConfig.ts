@@ -5,7 +5,7 @@
  */
 
 export const getApiUrl = (): string => {
-  const envUrl = process.env.NEXT_PUBLIC_API_URL || "https://backend-velas.onrender.com/api";
+  const envUrl = process.env.NEXT_PUBLIC_API_URL || "https://api.velassaojoao.com.br";
   let trimmed = envUrl.trim().replace(/\/+$/, "");
 
   // Garante que o sufixo /api esteja presente caso o usuário forneça apenas o domínio principal
